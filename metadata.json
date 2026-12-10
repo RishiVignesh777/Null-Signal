@@ -1,0 +1,6 @@
+{
+  "name": "NULL SIGNAL",
+  "description": "A retro-futuristic cycle-based orbital command terminal game where you coordinate with GENESIS, a dormant station AI, to survive an incoming debris swarm.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

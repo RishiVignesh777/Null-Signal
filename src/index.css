@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-void: #060a09;
+    --bg-panel: #0c1412;
+    --bg-panel-elevated: #111d1a;
+    --border-hairline: #1d322b;
+    --phosphor: #34d399;
+    --phosphor-dim: #10b981;
+    --amber: #f59e0b;
+    --crimson: #f43f5e;
+    --cyan: #22d3ee;
+    --text-primary: #e4f2ed;
+    --text-muted: #86a399;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: var(--bg-void);
+    color: var(--text-primary);
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.font-display {
+  font-family: 'Chakra Petch', sans-serif;
+}
+
+.font-mono-tech {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.crt-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(52, 211, 153, 0.03) 0px,
+    rgba(52, 211, 153, 0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  pointer-events: none;
+}
+
+.crt-vignette {
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent 65%,
+    rgba(3, 6, 5, 0.42) 100%
+  );
+  pointer-events: none;
+}
+
+/* Custom precision console range input */
+input[type='range'].console-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: #14221e;
+  height: 6px;
+  border: 1px solid #213830;
+  outline: none;
+}
+
+input[type='range'].console-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 22px;
+  background: #34d399;
+  border: 1px solid #060a09;
+  cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+}
+
+input[type='range'].console-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+  background: #6ee7b7;
+}
+
+input[type='range'].console-slider::-moz-range-thumb {
+  width: 16px;
+  height: 22px;
+  background: #34d399;
+  border: 1px solid #060a09;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+/* Subtle terminal scrollbar */
+.terminal-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.terminal-scroll::-webkit-scrollbar-track {
+  background: #080d0c;
+}
+
+.terminal-scroll::-webkit-scrollbar-thumb {
+  background: #1f362e;
+}
+
+.terminal-scroll::-webkit-scrollbar-thumb:hover {
+  background: #2f5246;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crt-scanlines {
+    display: none;
+  }
+}
