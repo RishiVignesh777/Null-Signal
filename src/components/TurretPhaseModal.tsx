@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import {
-  TURRET_DEMO_DURATION,
+  TURRET_CYCLE_DURATION,
   aimTurretAt,
   createTurretSim,
   fireTurret,
@@ -9,28 +9,27 @@ import {
 } from '../game/turretSim';
 import type { TurretSimState } from '../game/turretSim';
 
-interface TurretDemoModalProps {
-  onClose: () => void;
+interface TurretPhaseModalProps {
+  cycle: number;
+  apiReady: boolean;
+  onTimerComplete: () => void;
 }
 
-export function TurretDemoModal({ onClose }: TurretDemoModalProps) {
+export function TurretPhaseModal({
+  cycle,
+  apiReady,
+  onTimerComplete,
+}: TurretPhaseModalProps) {
+  const [timerExpired, setTimerExpired] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<TurretSimState | null>(null);
   const timerRef = useRef<HTMLSpanElement | null>(null);
   const hitsRef = useRef<HTMLSpanElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const onTimerCompleteRef = useRef(onTimerComplete);
+  onTimerCompleteRef.current = onTimerComplete;
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  const apiReadyRef = useRef(apiReady);
+  apiReadyRef.current = apiReady;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -41,7 +40,7 @@ export function TurretDemoModal({ onClose }: TurretDemoModalProps) {
     const initialRect = canvas.getBoundingClientRect();
     const initW = initialRect.width || 560;
     const initH = initialRect.height || 420;
-    simRef.current = createTurretSim(initW, initH);
+    simRef.current = createTurretSim(initW, initH, Math.random, TURRET_CYCLE_DURATION);
 
     const syncCanvasSize = () => {
       const rect = canvas.getBoundingClientRect();
@@ -61,28 +60,35 @@ export function TurretDemoModal({ onClose }: TurretDemoModalProps) {
     observer.observe(canvas);
 
     let rafId = 0;
-    let lastTs = performance.now();
-    let closed = false;
+    const startTs = performance.now();
+    let lastTs = startTs;
+    let timerNotified = false;
 
     const renderFrame = (now: number) => {
       const sim = simRef.current;
-      if (!sim || closed) return;
+      if (!sim) return;
 
       const rawDt = (now - lastTs) / 1000;
       lastTs = now;
       stepTurretSim(sim, rawDt);
 
+      const wallRemaining = Math.max(
+        0,
+        TURRET_CYCLE_DURATION - (now - startTs) / 1000,
+      );
+      sim.timeRemaining = wallRemaining;
+
       if (timerRef.current) {
-        timerRef.current.textContent = `${sim.timeRemaining.toFixed(1)}s`;
+        timerRef.current.textContent = `${wallRemaining.toFixed(1)}s`;
       }
       if (hitsRef.current) {
         hitsRef.current.textContent = `${sim.destroyedCount}`;
       }
 
-      if (sim.timeRemaining <= 0) {
-        closed = true;
-        onCloseRef.current();
-        return;
+      if (wallRemaining <= 0 && !timerNotified) {
+        timerNotified = true;
+        setTimerExpired(true);
+        onTimerCompleteRef.current();
       }
 
       const { width, height } = sim;
@@ -178,7 +184,6 @@ export function TurretDemoModal({ onClose }: TurretDemoModalProps) {
       ctx.save();
       ctx.translate(cx, cy);
 
-      // Station mount ring
       ctx.beginPath();
       ctx.arc(0, 0, 14, 0, Math.PI * 2);
       ctx.fillStyle = '#0c1412';
@@ -189,10 +194,8 @@ export function TurretDemoModal({ onClose }: TurretDemoModalProps) {
 
       ctx.rotate(sim.turretAngle);
       const recoilOffset = -sim.barrelRecoil;
-      // Barrel
       ctx.fillStyle = '#e4f2ed';
       ctx.fillRect(6 + recoilOffset, -2.5, 18, 5);
-      // Turret housing diamond
       ctx.fillStyle = '#34d399';
       ctx.fillRect(-6, -6, 12, 12);
       ctx.restore();
@@ -237,20 +240,29 @@ export function TurretDemoModal({ onClose }: TurretDemoModalProps) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-labelledby="turret-demo-title"
+      aria-labelledby="turret-phase-title"
       className="fixed inset-0 z-40 flex items-center justify-center bg-[#040706]/88 p-4"
     >
       <div className="flex w-full max-w-2xl flex-col border border-[#27443a] bg-[#0c1412]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1d322b] px-4 py-3">
           <div>
             <h2
-              id="turret-demo-title"
+              id="turret-phase-title"
               className="font-display text-sm font-bold tracking-[0.14em] text-[#e4f2ed]"
             >
-              POINT-DEFENSE TURRET TEST
+              CYCLE {String(cycle).padStart(2, '0')} · POINT-DEFENSE WINDOW
             </h2>
-            <p className="text-[11px] font-mono-tech text-[#7a978d]">
-              ISOLATED RADAR SANDBOX
+            <p
+              data-testid="turret-genesis-status"
+              className={`text-[11px] font-mono-tech ${
+                apiReady ? 'text-[#34d399]' : 'text-[#22d3ee]'
+              }`}
+            >
+              {apiReady
+                ? 'GENESIS RESPONSE LOCKED — HOLD PERIMETER'
+                : timerExpired
+                  ? 'WINDOW COMPLETE — AWAITING GENESIS RESPONSE...'
+                  : 'GENESIS SYNTHESIZING DIRECTIVE...'}
             </p>
           </div>
 
@@ -273,17 +285,9 @@ export function TurretDemoModal({ onClose }: TurretDemoModalProps) {
                 data-testid="turret-timer"
                 className="font-semibold text-[#22d3ee]"
               >
-                {TURRET_DEMO_DURATION.toFixed(1)}s
+                {TURRET_CYCLE_DURATION.toFixed(1)}s
               </span>
             </span>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-8 border border-[#233a32] bg-[#101a17] px-3 py-1 text-xs text-[#a8c2b9] transition-colors hover:border-[#34d399] hover:text-[#e4f2ed] cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Close
-            </button>
           </div>
         </div>
 
@@ -291,7 +295,7 @@ export function TurretDemoModal({ onClose }: TurretDemoModalProps) {
           <canvas
             ref={canvasRef}
             data-testid="turret-canvas"
-            aria-label="Interactive point-defense turret radar viewport"
+            aria-label="Active point-defense turret radar viewport"
             onPointerMove={handlePointerMove}
             onPointerDown={handlePointerDown}
             className="h-full w-full block cursor-crosshair touch-none"
@@ -299,7 +303,7 @@ export function TurretDemoModal({ onClose }: TurretDemoModalProps) {
         </div>
 
         <div className="border-t border-[#1d322b] px-4 py-2.5 text-[11px] font-mono-tech text-[#7a978d]">
-          Move cursor or drag to aim · Click or tap to fire · Closes automatically after 10s
+          Move cursor or drag to aim · Click or tap to fire · Cycle resolves when timer and GENESIS uplink complete
         </div>
       </div>
     </div>

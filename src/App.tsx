@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   INITIAL_ALLOCATION,
   INITIAL_STATS,
@@ -26,7 +26,7 @@ import { PowerMatrix } from './components/PowerMatrix';
 import { RadarCanvas } from './components/RadarCanvas';
 import { StationVitals } from './components/StationVitals';
 import { TitleScreen } from './components/TitleScreen';
-import { TurretDemoModal } from './components/TurretDemoModal';
+import { TurretPhaseModal } from './components/TurretPhaseModal';
 
 const INITIAL_LOG: TerminalEntry = {
   id: 'init-wake',
@@ -64,7 +64,10 @@ export default function App() {
   const [outcome, setOutcome] = useState<GameOutcome>('active');
   const [lossReason, setLossReason] = useState<LossReason>(null);
   const [closingMessage, setClosingMessage] = useState<string>('');
-  const [showTurretDemo, setShowTurretDemo] = useState<boolean>(false);
+  const [turretPhaseActive, setTurretPhaseActive] = useState<boolean>(false);
+  const [turretApiReady, setTurretApiReady] = useState<boolean>(false);
+  const turretTimerResolveRef = useRef<(() => void) | null>(null);
+  const runIdRef = useRef<number>(0);
 
   const budget = getAllocationBudget(stats.power);
   const safeAllocation = normalizeAllocation(allocation, budget);
@@ -76,6 +79,10 @@ export default function App() {
   }, [phase]);
 
   const startOrResetGame = useCallback(() => {
+    runIdRef.current += 1;
+    turretTimerResolveRef.current = null;
+    setTurretPhaseActive(false);
+    setTurretApiReady(false);
     setStats(INITIAL_STATS);
     setAllocation(INITIAL_ALLOCATION);
     setCycle(1);
@@ -109,57 +116,86 @@ export default function App() {
     });
   }, [budget]);
 
+  const handleTurretTimerComplete = useCallback(() => {
+    const resolve = turretTimerResolveRef.current;
+    turretTimerResolveRef.current = null;
+    resolve?.();
+  }, []);
+
   const handleTransmitDirective = useCallback(async () => {
     const trimmed = directive.trim();
     if (!trimmed || isProcessing || outcome !== 'active') return;
 
+    const activeRunId = runIdRef.current;
     setIsProcessing(true);
+    setTurretApiReady(false);
+    setTurretPhaseActive(true);
+
     const currentCycle = cycle;
     const currentStats = stats;
     const currentAlloc = safeAllocation;
 
-    let genesis: GenesisOutput;
-    let errorDetail: string | undefined;
+    const timerPromise = new Promise<void>((resolve) => {
+      turretTimerResolveRef.current = resolve;
+    });
 
-    try {
-      const response = await fetch('/api/genesis/cycle', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cycle: currentCycle,
-          stats: currentStats,
-          allocation: currentAlloc,
-          directive: trimmed,
-          recentLogs: entries
-            .slice(-3)
-            .map((e) => `Cycle ${e.cycle}: ${e.message}`),
-        }),
-      });
+    const apiPromise = (async (): Promise<{
+      genesis: GenesisOutput;
+      errorDetail?: string;
+    }> => {
+      try {
+        const response = await fetch('/api/genesis/cycle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            cycle: currentCycle,
+            stats: currentStats,
+            allocation: currentAlloc,
+            directive: trimmed,
+            recentLogs: entries
+              .slice(-3)
+              .map((e) => `Cycle ${e.cycle}: ${e.message}`),
+          }),
+        });
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        const data = (await response.json()) as {
+          genesis?: GenesisOutput;
+          errorDetail?: string;
+        };
+
+        if (!data.genesis) {
+          throw new Error('Missing GENESIS payload');
+        }
+        return { genesis: data.genesis, errorDetail: data.errorDetail };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Network error';
+        return {
+          genesis: buildFallbackGenesis(
+            trimmed,
+            currentAlloc,
+            currentStats,
+            currentCycle,
+          ),
+          errorDetail: `Uplink interrupted (${msg}); local heuristic core engaged.`,
+        };
+      } finally {
+        if (runIdRef.current === activeRunId) {
+          setTurretApiReady(true);
+        }
       }
+    })();
 
-      const data = (await response.json()) as {
-        genesis?: GenesisOutput;
-        errorDetail?: string;
-      };
+    const [{ genesis, errorDetail }] = await Promise.all([
+      apiPromise,
+      timerPromise,
+    ]);
 
-      if (!data.genesis) {
-        throw new Error('Missing GENESIS payload');
-      }
-      genesis = data.genesis;
-      errorDetail = data.errorDetail;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Network error';
-      genesis = buildFallbackGenesis(
-        trimmed,
-        currentAlloc,
-        currentStats,
-        currentCycle,
-      );
-      errorDetail = `Uplink interrupted (${msg}); local heuristic core engaged.`;
-    }
+    if (runIdRef.current !== activeRunId) return;
+    setTurretPhaseActive(false);
 
     const resolution = resolveCycle(
       currentStats,
@@ -287,22 +323,13 @@ export default function App() {
         {/* Left Column: Radar Viewport + Vitals */}
         <section className="flex flex-col gap-4 lg:col-span-5 lg:min-h-0">
           <div className="flex flex-col border border-[#1d322b] bg-[#0c1412] lg:flex-1 lg:min-h-0">
-            <div className="flex items-center justify-between gap-2 border-b border-[#182924] px-4 py-2">
+            <div className="flex items-center justify-between border-b border-[#182924] px-4 py-2.5">
               <h2 className="font-display text-xs font-semibold tracking-[0.16em] text-[#86a399]">
                 SWARM PROXIMITY RADAR
               </h2>
-              <div className="flex items-center gap-3 shrink-0">
-                <span className="hidden text-[11px] font-mono-tech text-[#6c877e] sm:inline">
-                  EST. DRIFT +{projectedSwarmRate}/CYC
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowTurretDemo(true)}
-                  className="min-h-8 border border-[#233a32] bg-[#0f1916] px-2.5 py-1 text-[11px] font-mono-tech text-[#34d399] transition-colors hover:border-[#34d399] hover:bg-[#13241e] cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Test Turret
-                </button>
-              </div>
+              <span className="text-[11px] font-mono-tech text-[#6c877e]">
+                EST. DRIFT +{projectedSwarmRate}/CYC
+              </span>
             </div>
 
             <div className="relative h-64 w-full bg-[#080e0c] sm:h-72 lg:h-auto lg:flex-1 lg:min-h-[220px]">
@@ -358,8 +385,12 @@ export default function App() {
         />
       )}
 
-      {showTurretDemo && (
-        <TurretDemoModal onClose={() => setShowTurretDemo(false)} />
+      {turretPhaseActive && (
+        <TurretPhaseModal
+          cycle={cycle}
+          apiReady={turretApiReady}
+          onTimerComplete={handleTurretTimerComplete}
+        />
       )}
 
       {/* Subtle CRT overlays */}

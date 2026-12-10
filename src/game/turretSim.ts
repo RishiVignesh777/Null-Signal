@@ -47,7 +47,8 @@ export interface TurretSimState {
   timeRemaining: number;
 }
 
-export const TURRET_DEMO_DURATION = 10;
+export const TURRET_CYCLE_DURATION = 7;
+export const TURRET_DEMO_DURATION = TURRET_CYCLE_DURATION;
 export const PROJECTILE_SPEED = 560;
 export const PROJECTILE_RADIUS = 3.5;
 export const TURRET_BARREL_LENGTH = 24;
@@ -57,6 +58,7 @@ export function createTurretSim(
   width: number,
   height: number,
   rng: () => number = Math.random,
+  durationSeconds: number = TURRET_CYCLE_DURATION,
 ): TurretSimState {
   const safeW = Math.max(200, width);
   const safeH = Math.max(200, height);
@@ -72,7 +74,7 @@ export function createTurretSim(
     nextDebrisId: 1,
     shotsFired: 0,
     destroyedCount: 0,
-    timeRemaining: TURRET_DEMO_DURATION,
+    timeRemaining: durationSeconds,
   };
 
   // Seed two immediate incoming shapes so the 10-second test window opens with active targets

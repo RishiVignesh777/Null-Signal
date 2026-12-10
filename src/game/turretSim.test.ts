@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CORE_HIT_RADIUS,
-  TURRET_DEMO_DURATION,
+  TURRET_CYCLE_DURATION,
   aimTurretAt,
   createTurretSim,
   fireTurret,
@@ -10,9 +10,10 @@ import {
   stepTurretSim,
 } from './turretSim';
 
-test('createTurretSim initializes 10-second timer and initial edge debris', () => {
+test('createTurretSim initializes 7-second cycle window and initial edge debris', () => {
   const sim = createTurretSim(600, 400, () => 0.25);
-  assert.equal(sim.timeRemaining, TURRET_DEMO_DURATION);
+  assert.equal(sim.timeRemaining, TURRET_CYCLE_DURATION);
+  assert.equal(sim.timeRemaining, 7);
   assert.equal(sim.debris.length, 2);
   assert.equal(sim.destroyedCount, 0);
 });
