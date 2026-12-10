@@ -26,6 +26,7 @@ import { PowerMatrix } from './components/PowerMatrix';
 import { RadarCanvas } from './components/RadarCanvas';
 import { StationVitals } from './components/StationVitals';
 import { TitleScreen } from './components/TitleScreen';
+import { TurretDemoModal } from './components/TurretDemoModal';
 
 const INITIAL_LOG: TerminalEntry = {
   id: 'init-wake',
@@ -63,6 +64,7 @@ export default function App() {
   const [outcome, setOutcome] = useState<GameOutcome>('active');
   const [lossReason, setLossReason] = useState<LossReason>(null);
   const [closingMessage, setClosingMessage] = useState<string>('');
+  const [showTurretDemo, setShowTurretDemo] = useState<boolean>(false);
 
   const budget = getAllocationBudget(stats.power);
   const safeAllocation = normalizeAllocation(allocation, budget);
@@ -285,13 +287,22 @@ export default function App() {
         {/* Left Column: Radar Viewport + Vitals */}
         <section className="flex flex-col gap-4 lg:col-span-5 lg:min-h-0">
           <div className="flex flex-col border border-[#1d322b] bg-[#0c1412] lg:flex-1 lg:min-h-0">
-            <div className="flex items-center justify-between border-b border-[#182924] px-4 py-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-[#182924] px-4 py-2">
               <h2 className="font-display text-xs font-semibold tracking-[0.16em] text-[#86a399]">
                 SWARM PROXIMITY RADAR
               </h2>
-              <span className="text-[11px] font-mono-tech text-[#6c877e]">
-                EST. DRIFT +{projectedSwarmRate}/CYC
-              </span>
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="hidden text-[11px] font-mono-tech text-[#6c877e] sm:inline">
+                  EST. DRIFT +{projectedSwarmRate}/CYC
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowTurretDemo(true)}
+                  className="min-h-8 border border-[#233a32] bg-[#0f1916] px-2.5 py-1 text-[11px] font-mono-tech text-[#34d399] transition-colors hover:border-[#34d399] hover:bg-[#13241e] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Test Turret
+                </button>
+              </div>
             </div>
 
             <div className="relative h-64 w-full bg-[#080e0c] sm:h-72 lg:h-auto lg:flex-1 lg:min-h-[220px]">
@@ -345,6 +356,10 @@ export default function App() {
           closingMessage={closingMessage}
           onRestart={startOrResetGame}
         />
+      )}
+
+      {showTurretDemo && (
+        <TurretDemoModal onClose={() => setShowTurretDemo(false)} />
       )}
 
       {/* Subtle CRT overlays */}
