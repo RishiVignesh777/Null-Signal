@@ -30,6 +30,22 @@ export interface HitBurst {
   vy: number;
   life: number;
   maxLife: number;
+  kind: 'intercept' | 'breach';
+}
+
+export interface RadarRipple {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  life: number;
+  maxLife: number;
+  kind: 'intercept' | 'breach';
+}
+
+export interface TurretOutcome {
+  destroyed: number;
+  breached: number;
 }
 
 export interface TurretSimState {
@@ -37,13 +53,19 @@ export interface TurretSimState {
   height: number;
   turretAngle: number;
   barrelRecoil: number;
+  muzzleFlash: number;
+  coreFlash: number;
+  pointerX: number | null;
+  pointerY: number | null;
   projectiles: Projectile[];
   debris: DebrisShape[];
   bursts: HitBurst[];
+  ripples: RadarRipple[];
   spawnTimer: number;
   nextDebrisId: number;
   shotsFired: number;
   destroyedCount: number;
+  breachedCount: number;
   timeRemaining: number;
 }
 
@@ -52,7 +74,7 @@ export const TURRET_DEMO_DURATION = TURRET_CYCLE_DURATION;
 export const PROJECTILE_SPEED = 560;
 export const PROJECTILE_RADIUS = 3.5;
 export const TURRET_BARREL_LENGTH = 24;
-export const CORE_HIT_RADIUS = 14;
+export const CORE_HIT_RADIUS = 18;
 
 export function createTurretSim(
   width: number,
@@ -67,20 +89,38 @@ export function createTurretSim(
     height: safeH,
     turretAngle: -Math.PI / 2,
     barrelRecoil: 0,
+    muzzleFlash: 0,
+    coreFlash: 0,
+    pointerX: null,
+    pointerY: null,
     projectiles: [],
     debris: [],
     bursts: [],
+    ripples: [],
     spawnTimer: 0.35,
     nextDebrisId: 1,
     shotsFired: 0,
     destroyedCount: 0,
+    breachedCount: 0,
     timeRemaining: durationSeconds,
   };
 
-  // Seed two immediate incoming shapes so the 10-second test window opens with active targets
+  // Seed two immediate incoming contacts so the defense window starts active
   spawnEdgeDebris(state, rng);
   spawnEdgeDebris(state, rng);
   return state;
+}
+
+export function getTurretOutcome(state: TurretSimState): TurretOutcome {
+  return {
+    destroyed: state.destroyedCount,
+    breached: state.breachedCount,
+  };
+}
+
+export function formatInterceptSummary(outcome: TurretOutcome): string {
+  const total = outcome.destroyed + outcome.breached;
+  return `${outcome.destroyed}/${total} intercepted`;
 }
 
 export function aimTurretAt(
@@ -88,6 +128,8 @@ export function aimTurretAt(
   targetX: number,
   targetY: number,
 ): void {
+  state.pointerX = targetX;
+  state.pointerY = targetY;
   const cx = state.width * 0.5;
   const cy = state.height * 0.5;
   const dx = targetX - cx;
@@ -110,6 +152,7 @@ export function fireTurret(state: TurretSimState): void {
     radius: PROJECTILE_RADIUS,
   });
   state.barrelRecoil = 5;
+  state.muzzleFlash = 1;
   state.shotsFired += 1;
 }
 
@@ -185,6 +228,8 @@ export function stepTurretSim(
 
   state.timeRemaining = Math.max(0, state.timeRemaining - dt);
   state.barrelRecoil = Math.max(0, state.barrelRecoil - dt * 28);
+  state.muzzleFlash = Math.max(0, state.muzzleFlash - dt * 11);
+  state.coreFlash = Math.max(0, state.coreFlash - dt * 2.8);
 
   const cx = state.width * 0.5;
   const cy = state.height * 0.5;
@@ -205,7 +250,7 @@ export function stepTurretSim(
   }
   state.projectiles = activeProjectiles;
 
-  // Advance debris straight toward center
+  // Advance debris straight toward center and count breaches reaching the turret core
   const movingDebris: DebrisShape[] = [];
   for (const d of state.debris) {
     d.x += d.vx * dt;
@@ -214,6 +259,31 @@ export function stepTurretSim(
     const distCenter = Math.hypot(d.x - cx, d.y - cy);
     if (distCenter > CORE_HIT_RADIUS) {
       movingDebris.push(d);
+    } else {
+      state.breachedCount += 1;
+      state.coreFlash = 1;
+      state.ripples.push({
+        x: cx,
+        y: cy,
+        radius: CORE_HIT_RADIUS,
+        maxRadius: 48,
+        life: 0.36,
+        maxLife: 0.36,
+        kind: 'breach',
+      });
+      for (let k = 0; k < 5; k++) {
+        const sparkAngle = rng() * Math.PI * 2;
+        const sparkSpeed = 35 + rng() * 75;
+        state.bursts.push({
+          x: d.x,
+          y: d.y,
+          vx: Math.cos(sparkAngle) * sparkSpeed,
+          vy: Math.sin(sparkAngle) * sparkSpeed,
+          life: 0.32,
+          maxLife: 0.32,
+          kind: 'breach',
+        });
+      }
     }
   }
   state.debris = movingDebris;
@@ -231,6 +301,15 @@ export function stepTurretSim(
         destroyedIds.add(d.id);
         hit = true;
         state.destroyedCount += 1;
+        state.ripples.push({
+          x: d.x,
+          y: d.y,
+          radius: Math.max(6, d.radius * 0.5),
+          maxRadius: d.radius * 2.3,
+          life: 0.28,
+          maxLife: 0.28,
+          kind: 'intercept',
+        });
         for (let k = 0; k < 7; k++) {
           const sparkAngle = rng() * Math.PI * 2;
           const sparkSpeed = 40 + rng() * 90;
@@ -241,6 +320,7 @@ export function stepTurretSim(
             vy: Math.sin(sparkAngle) * sparkSpeed,
             life: 0.28,
             maxLife: 0.28,
+            kind: 'intercept',
           });
         }
         break;
@@ -267,6 +347,18 @@ export function stepTurretSim(
     }
   }
   state.bursts = activeBursts;
+
+  // Advance expanding radar ripples
+  const activeRipples: RadarRipple[] = [];
+  for (const r of state.ripples) {
+    r.life -= dt;
+    if (r.life > 0) {
+      const progress = 1 - r.life / r.maxLife;
+      r.radius = r.maxRadius * progress;
+      activeRipples.push(r);
+    }
+  }
+  state.ripples = activeRipples;
 
   // Random edge spawn interval
   state.spawnTimer -= dt;

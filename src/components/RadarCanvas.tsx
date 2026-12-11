@@ -7,6 +7,7 @@ interface RadarCanvasProps {
   hullIntegrity: number;
   isProcessing: boolean;
   mode?: 'console' | 'backdrop';
+  paused?: boolean;
 }
 
 interface DebrisBlip {
@@ -45,6 +46,7 @@ export function RadarCanvas({
   hullIntegrity,
   isProcessing,
   mode = 'console',
+  paused = false,
 }: RadarCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef({
@@ -54,6 +56,7 @@ export function RadarCanvas({
     hullIntegrity,
     isProcessing,
     mode,
+    paused,
   });
 
   stateRef.current = {
@@ -63,9 +66,11 @@ export function RadarCanvas({
     hullIntegrity,
     isProcessing,
     mode,
+    paused,
   };
 
   useEffect(() => {
+    if (paused) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -96,6 +101,10 @@ export function RadarCanvas({
       const rawDt = (now - lastTs) / 1000;
       lastTs = now;
       const dt = Math.min(rawDt, 0.05);
+
+      if (stateRef.current.paused) {
+        return;
+      }
 
       const {
         swarmProximity: swarm,
@@ -294,13 +303,15 @@ export function RadarCanvas({
       }
     };
 
-    rafId = requestAnimationFrame(drawFrame);
+    if (!paused) {
+      rafId = requestAnimationFrame(drawFrame);
+    }
 
     return () => {
       cancelAnimationFrame(rafId);
       observer.disconnect();
     };
-  }, []);
+  }, [paused]);
 
   return (
     <canvas

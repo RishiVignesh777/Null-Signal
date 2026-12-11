@@ -27,6 +27,10 @@ import { RadarCanvas } from './components/RadarCanvas';
 import { StationVitals } from './components/StationVitals';
 import { TitleScreen } from './components/TitleScreen';
 import { TurretPhaseModal } from './components/TurretPhaseModal';
+import type { TurretPhaseSummary } from './components/TurretPhaseModal';
+import type { TurretOutcome } from './game/turretSim';
+
+const TURRET_SUMMARY_DISPLAY_MS = 1200;
 
 const INITIAL_LOG: TerminalEntry = {
   id: 'init-wake',
@@ -66,6 +70,8 @@ export default function App() {
   const [closingMessage, setClosingMessage] = useState<string>('');
   const [turretPhaseActive, setTurretPhaseActive] = useState<boolean>(false);
   const [turretApiReady, setTurretApiReady] = useState<boolean>(false);
+  const [turretSummary, setTurretSummary] = useState<TurretPhaseSummary | null>(null);
+  const turretOutcomeRef = useRef<TurretOutcome>({ destroyed: 0, breached: 0 });
   const turretTimerResolveRef = useRef<(() => void) | null>(null);
   const runIdRef = useRef<number>(0);
 
@@ -81,6 +87,8 @@ export default function App() {
   const startOrResetGame = useCallback(() => {
     runIdRef.current += 1;
     turretTimerResolveRef.current = null;
+    turretOutcomeRef.current = { destroyed: 0, breached: 0 };
+    setTurretSummary(null);
     setTurretPhaseActive(false);
     setTurretApiReady(false);
     setStats(INITIAL_STATS);
@@ -127,6 +135,8 @@ export default function App() {
     if (!trimmed || isProcessing || outcome !== 'active') return;
 
     const activeRunId = runIdRef.current;
+    turretOutcomeRef.current = { destroyed: 0, breached: 0 };
+    setTurretSummary(null);
     setIsProcessing(true);
     setTurretApiReady(false);
     setTurretPhaseActive(true);
@@ -195,14 +205,30 @@ export default function App() {
     ]);
 
     if (runIdRef.current !== activeRunId) return;
-    setTurretPhaseActive(false);
 
+    const finalTurretOutcome: TurretOutcome = { ...turretOutcomeRef.current };
     const resolution = resolveCycle(
       currentStats,
       currentCycle,
       currentAlloc,
       genesis,
+      finalTurretOutcome,
     );
+
+    const summaryPayload: TurretPhaseSummary = {
+      outcome: resolution.breakdown.turretResult,
+      swarmDelta: resolution.breakdown.turretSwarmDelta,
+    };
+
+    // Briefly surface intercept tally before closing the radar scope into GENESIS's response
+    setTurretSummary(summaryPayload);
+    await new Promise<void>((resolve) => {
+      window.setTimeout(resolve, TURRET_SUMMARY_DISPLAY_MS);
+    });
+
+    if (runIdRef.current !== activeRunId) return;
+    setTurretSummary(null);
+    setTurretPhaseActive(false);
 
     const netDeltas = {
       hull: resolution.nextStats.hull - currentStats.hull,
@@ -218,6 +244,11 @@ export default function App() {
       message: genesis.message,
       fallbackUsed: genesis.fallbackUsed,
       errorDetail,
+      turretSummary: {
+        destroyed: summaryPayload.outcome.destroyed,
+        breached: summaryPayload.outcome.breached,
+        swarmDelta: summaryPayload.swarmDelta,
+      },
       netDeltas,
     };
 
@@ -340,6 +371,7 @@ export default function App() {
                 hullIntegrity={stats.hull}
                 isProcessing={isProcessing}
                 mode="console"
+                paused={turretPhaseActive}
               />
 
               <div className="pointer-events-none absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-mono-tech text-[#7a978d]">
@@ -389,6 +421,11 @@ export default function App() {
         <TurretPhaseModal
           cycle={cycle}
           apiReady={turretApiReady}
+          shieldsPower={safeAllocation.shields}
+          sensorsPower={safeAllocation.sensors}
+          hullIntegrity={stats.hull}
+          outcomeRef={turretOutcomeRef}
+          summary={turretSummary}
           onTimerComplete={handleTurretTimerComplete}
         />
       )}

@@ -6,6 +6,8 @@ import {
   aimTurretAt,
   createTurretSim,
   fireTurret,
+  formatInterceptSummary,
+  getTurretOutcome,
   spawnEdgeDebris,
   stepTurretSim,
 } from './turretSim';
@@ -86,7 +88,7 @@ test('projectile-vs-debris collision destroys debris and increments count', () =
   assert.ok(sim.bursts.length > 0);
 });
 
-test('debris reaching center core is cleared cleanly without crashing', () => {
+test('debris reaching center core increments breachedCount and triggers flash/ripple', () => {
   const sim = createTurretSim(600, 400, () => 0.5);
   sim.debris = [
     {
@@ -107,4 +109,13 @@ test('debris reaching center core is cleared cleanly without crashing', () => {
   ];
   stepTurretSim(sim, 0.016, () => 0.5);
   assert.equal(sim.debris.length, 0);
+  assert.equal(sim.breachedCount, 1);
+  assert.equal(sim.coreFlash, 1);
+  assert.ok(sim.ripples.some((r) => r.kind === 'breach'));
+  assert.deepEqual(getTurretOutcome(sim), { destroyed: 0, breached: 1 });
+});
+
+test('formatInterceptSummary formats destroyed vs total resolved contacts', () => {
+  assert.equal(formatInterceptSummary({ destroyed: 3, breached: 1 }), '3/4 intercepted');
+  assert.equal(formatInterceptSummary({ destroyed: 0, breached: 0 }), '0/0 intercepted');
 });

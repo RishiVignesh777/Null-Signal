@@ -28,12 +28,19 @@ export interface GenesisOutput {
   fallbackUsed: boolean;
 }
 
+export interface TurretResult {
+  destroyed: number;
+  breached: number;
+}
+
 export interface CycleBreakdown {
   hullRepairGain: number;
   swarmAbrasion: number;
   powerFlow: number;
   swarmAdvance: number;
   genesisDeltas: GenesisDeltas;
+  turretResult: TurretResult;
+  turretSwarmDelta: number;
 }
 
 export interface CycleResolution {
@@ -279,11 +286,33 @@ export function sanitizeGenesisPayload(
   };
 }
 
+export const TURRET_SWARM_DECREASE_PER_HIT = 1;
+export const TURRET_SWARM_INCREASE_PER_BREACH = 2;
+export const TURRET_DELTA_BOUNDS = {
+  swarmMin: -6,
+  swarmMax: 8,
+} as const;
+
+export function computeTurretSwarmDelta(result?: TurretResult): number {
+  if (!result) return 0;
+  const destroyed = clampInt(result.destroyed, 0, 999);
+  const breached = clampInt(result.breached, 0, 999);
+  const rawDelta =
+    breached * TURRET_SWARM_INCREASE_PER_BREACH -
+    destroyed * TURRET_SWARM_DECREASE_PER_HIT;
+  return clampInt(
+    rawDelta,
+    TURRET_DELTA_BOUNDS.swarmMin,
+    TURRET_DELTA_BOUNDS.swarmMax,
+  );
+}
+
 export function resolveCycle(
   stats: StationStats,
   cycle: number,
   allocation: PowerAllocation,
   genesis: GenesisOutput,
+  turretResult?: TurretResult,
 ): CycleResolution {
   const budget = getAllocationBudget(stats.power);
   const safeAlloc = normalizeAllocation(allocation, budget);
@@ -323,11 +352,17 @@ export function resolveCycle(
     0,
     100,
   );
-  const nextSwarm = clampInt(
+  const postGenesisSwarm = clampInt(
     stats.swarm + swarmAdvance + boundedGenesis.swarm,
     0,
     100,
   );
+  const safeTurretResult: TurretResult = {
+    destroyed: clampInt(turretResult?.destroyed ?? 0, 0, 999),
+    breached: clampInt(turretResult?.breached ?? 0, 0, 999),
+  };
+  const turretSwarmDelta = computeTurretSwarmDelta(safeTurretResult);
+  const nextSwarm = clampInt(postGenesisSwarm + turretSwarmDelta, 0, 100);
 
   const nextStats: StationStats = {
     hull: nextHull,
@@ -359,6 +394,8 @@ export function resolveCycle(
       powerFlow,
       swarmAdvance,
       genesisDeltas: boundedGenesis,
+      turretResult: safeTurretResult,
+      turretSwarmDelta,
     },
   };
 }

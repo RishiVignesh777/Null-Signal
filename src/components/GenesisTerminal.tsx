@@ -10,6 +10,11 @@ export interface TerminalEntry {
   message: string;
   fallbackUsed: boolean;
   errorDetail?: string;
+  turretSummary?: {
+    destroyed: number;
+    breached: number;
+    swarmDelta: number;
+  };
   netDeltas?: {
     hull: number;
     power: number;
@@ -156,6 +161,32 @@ export function GenesisTerminal({
               {entry.directive && (
                 <p className="mt-1.5 text-xs font-mono-tech text-[#86a399]">
                   ORDER: {entry.directive}
+                </p>
+              )}
+
+              {entry.turretSummary && (
+                <p
+                  data-testid="entry-turret-summary"
+                  className="mt-1 text-[11px] font-mono-tech text-[#86a399]"
+                >
+                  DEFENSE:{' '}
+                  <span className="text-[#cfe3dc]">
+                    {entry.turretSummary.destroyed}/
+                    {entry.turretSummary.destroyed + entry.turretSummary.breached}{' '}
+                    intercepted
+                  </span>{' '}
+                  <span aria-hidden="true">·</span> SWARM{' '}
+                  <span
+                    className={
+                      entry.turretSummary.swarmDelta < 0
+                        ? 'text-[#34d399]'
+                        : entry.turretSummary.swarmDelta > 0
+                          ? 'text-[#f43f5e]'
+                          : 'text-[#cfe3dc]'
+                    }
+                  >
+                    {formatSigned(entry.turretSummary.swarmDelta)}
+                  </span>
                 </p>
               )}
 

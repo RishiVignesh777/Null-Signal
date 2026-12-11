@@ -4,8 +4,10 @@ import {
   DELTA_BOUNDS,
   INITIAL_STATS,
   MAX_CYCLES,
+  TURRET_DELTA_BOUNDS,
   adjustAllocation,
   buildFallbackGenesis,
+  computeTurretSwarmDelta,
   getAllocationBudget,
   getStationCondition,
   normalizeAllocation,
@@ -149,4 +151,53 @@ test('getStationCondition reports CRITICAL, CAUTION, and NOMINAL accurately', ()
   assert.equal(getStationCondition({ hull: 50, power: 70, swarm: 18 }), 'CAUTION');
   assert.equal(getStationCondition({ hull: 20, power: 70, swarm: 18 }), 'CRITICAL');
   assert.equal(getStationCondition({ hull: 85, power: 70, swarm: 80 }), 'CRITICAL');
+});
+
+test('computeTurretSwarmDelta scales hits/breaches and stays within safe bounds', () => {
+  assert.equal(computeTurretSwarmDelta(undefined), 0);
+  assert.equal(computeTurretSwarmDelta({ destroyed: 3, breached: 1 }), -1);
+  assert.equal(computeTurretSwarmDelta({ destroyed: 1, breached: 3 }), 5);
+  assert.equal(
+    computeTurretSwarmDelta({ destroyed: 50, breached: 0 }),
+    TURRET_DELTA_BOUNDS.swarmMin,
+  );
+  assert.equal(
+    computeTurretSwarmDelta({ destroyed: 0, breached: 50 }),
+    TURRET_DELTA_BOUNDS.swarmMax,
+  );
+});
+
+test('resolveCycle applies turret swarm delta after GENESIS deltas', () => {
+  const genesis = {
+    message: 'Hold position.',
+    deltas: { hull: 0, power: 0, swarm: -1 },
+    directiveTag: 'HOLD',
+    fallbackUsed: false,
+  };
+  const base = resolveCycle(
+    { hull: 85, power: 70, swarm: 20 },
+    1,
+    { hullRepair: 3, shields: 3, sensors: 2 },
+    genesis,
+  );
+  const intercepted = resolveCycle(
+    { hull: 85, power: 70, swarm: 20 },
+    1,
+    { hullRepair: 3, shields: 3, sensors: 2 },
+    genesis,
+    { destroyed: 4, breached: 0 },
+  );
+  const breached = resolveCycle(
+    { hull: 85, power: 70, swarm: 20 },
+    1,
+    { hullRepair: 3, shields: 3, sensors: 2 },
+    genesis,
+    { destroyed: 0, breached: 2 },
+  );
+
+  assert.equal(intercepted.breakdown.turretSwarmDelta, -4);
+  assert.equal(intercepted.nextStats.swarm, base.nextStats.swarm - 4);
+  assert.equal(breached.breakdown.turretSwarmDelta, 4);
+  assert.equal(breached.nextStats.swarm, base.nextStats.swarm + 4);
+  assert.deepEqual(intercepted.breakdown.turretResult, { destroyed: 4, breached: 0 });
 });
